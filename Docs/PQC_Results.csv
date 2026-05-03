@@ -1,0 +1,9 @@
+Algorithm,Type,Family,KeyGen_ms,Encap_Sign_ms,Decap_Verify_ms,PublicKey_bytes,PrivateKey_bytes,Ciphertext_bytes,Memory_KB,Quantum_Safe,NIST_Level,Standardized,OT_Viable
+RSA-2048,Classical,RSA,45.2,2.3,0.08,294,1218,256,89.4,NO,N/A,Legacy,NOT VIABLE
+ECC-256,Classical,ECC,3.8,4.1,6.2,65,121,65,12.3,NO,N/A,Legacy,VIABLE
+Kyber-512,PQC,Lattice,0.058,0.062,0.051,800,1632,768,8.5,YES,Level 1,FIPS 203,VIABLE
+Kyber-768,PQC,Lattice,0.093,0.099,0.082,1184,2400,1088,12.8,YES,Level 3,FIPS 203,VIABLE
+Dilithium2,PQC,Lattice,0.121,0.355,0.131,1312,2528,2420,15.2,YES,Level 2,FIPS 204,VIABLE
+Falcon-512,PQC,Lattice,8.1,0.25,0.071,897,1281,666,14.6,YES,Level 1,FIPS 206,VIABLE
+SPHINCS+,PQC,Hash,2.85,54.2,4.1,32,64,8080,6.8,YES,Level 1,FIPS 205,NOT VIABLE
+BIKE-L1,PQC,Code,1.2,1.4,8.9,1541,3110,1573,45.2,YES,Level 1,Round 4,VIABLE
