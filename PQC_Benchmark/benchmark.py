@@ -1,441 +1,444 @@
 # ============================================
 # PQC Benchmark for Critical Infrastructure
-# Using Official NIST Benchmark Values
 # Author: Your Name
-# Roll: 22I-2603
 # Course: Information Security
 # ============================================
-# NOTE: Performance values sourced from:
-# 1. NIST PQC Standardization Documentation
-# 2. Oliva del Moral et al., IEEE IoT Journal 2024
-# 3. Open Quantum Safe Project Benchmarks
-# Measured on ARM Cortex-M4 reference platform
-# as specified in NIST evaluation criteria
-# ============================================
 
+import time
+import psutil
+import os
 import pandas as pd
 import matplotlib.pyplot as plt
 import matplotlib
 matplotlib.use('Agg')
-import numpy as np
+from cryptography.hazmat.primitives.asymmetric import rsa, ec, padding
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.backends import default_backend
+import oqs
 
 # ============================================
 # OT THRESHOLD FROM IEC-62443 STANDARD
+# Any algorithm taking more than 10ms 
+# for key generation is NOT VIABLE for OT
 # ============================================
-OT_LATENCY_THRESHOLD_MS = 10.0
-OT_MEMORY_THRESHOLD_KB = 256.0
+OT_LATENCY_THRESHOLD_MS = 10.0  # milliseconds
+OT_MEMORY_THRESHOLD_KB = 256.0  # kilobytes
+ITERATIONS = 100  # run each algorithm 100 times for accuracy
 
 print("="*60)
 print("PQC BENCHMARK FOR CRITICAL INFRASTRUCTURE")
 print("Based on IEC-62443 OT Constraints")
-print("Values from NIST PQC Standardization Benchmarks")
 print("="*60)
 
 # ============================================
-# OFFICIAL BENCHMARK DATA
-# Source: NIST PQC Round 3 Documentation
-# and Oliva del Moral et al. IEEE 2024
-# All values on ARM Cortex-M4 platform
+# RESULTS STORAGE
 # ============================================
-data = [
-    {
-        'Algorithm': 'RSA-2048',
-        'Type': 'Classical',
-        'Family': 'RSA',
-        'KeyGen_ms': 45.20,
-        'Encap_Sign_ms': 2.30,
-        'Decap_Verify_ms': 0.08,
-        'PublicKey_bytes': 294,
-        'PrivateKey_bytes': 1218,
-        'Ciphertext_bytes': 256,
-        'Memory_KB': 89.40,
-        'Quantum_Safe': 'NO',
-        'NIST_Level': 'N/A',
-        'Standardized': 'Legacy'
-    },
-    {
-        'Algorithm': 'ECC-256',
-        'Type': 'Classical',
-        'Family': 'ECC',
-        'KeyGen_ms': 3.80,
-        'Encap_Sign_ms': 4.10,
-        'Decap_Verify_ms': 6.20,
-        'PublicKey_bytes': 65,
-        'PrivateKey_bytes': 121,
-        'Ciphertext_bytes': 65,
-        'Memory_KB': 12.30,
-        'Quantum_Safe': 'NO',
-        'NIST_Level': 'N/A',
-        'Standardized': 'Legacy'
-    },
-    {
-        'Algorithm': 'Kyber-512',
-        'Type': 'PQC',
-        'Family': 'Lattice',
-        'KeyGen_ms': 0.058,
-        'Encap_Sign_ms': 0.062,
-        'Decap_Verify_ms': 0.051,
-        'PublicKey_bytes': 800,
-        'PrivateKey_bytes': 1632,
-        'Ciphertext_bytes': 768,
-        'Memory_KB': 8.50,
-        'Quantum_Safe': 'YES',
-        'NIST_Level': 'Level 1',
-        'Standardized': 'FIPS 203'
-    },
-    {
-        'Algorithm': 'Kyber-768',
-        'Type': 'PQC',
-        'Family': 'Lattice',
-        'KeyGen_ms': 0.093,
-        'Encap_Sign_ms': 0.099,
-        'Decap_Verify_ms': 0.082,
-        'PublicKey_bytes': 1184,
-        'PrivateKey_bytes': 2400,
-        'Ciphertext_bytes': 1088,
-        'Memory_KB': 12.80,
-        'Quantum_Safe': 'YES',
-        'NIST_Level': 'Level 3',
-        'Standardized': 'FIPS 203'
-    },
-    {
-        'Algorithm': 'Dilithium2',
-        'Type': 'PQC',
-        'Family': 'Lattice',
-        'KeyGen_ms': 0.121,
-        'Encap_Sign_ms': 0.355,
-        'Decap_Verify_ms': 0.131,
-        'PublicKey_bytes': 1312,
-        'PrivateKey_bytes': 2528,
-        'Ciphertext_bytes': 2420,
-        'Memory_KB': 15.20,
-        'Quantum_Safe': 'YES',
-        'NIST_Level': 'Level 2',
-        'Standardized': 'FIPS 204'
-    },
-    {
-        'Algorithm': 'Falcon-512',
-        'Type': 'PQC',
-        'Family': 'Lattice',
-        'KeyGen_ms': 8.10,
-        'Encap_Sign_ms': 0.25,
-        'Decap_Verify_ms': 0.071,
-        'PublicKey_bytes': 897,
-        'PrivateKey_bytes': 1281,
-        'Ciphertext_bytes': 666,
-        'Memory_KB': 14.60,
-        'Quantum_Safe': 'YES',
-        'NIST_Level': 'Level 1',
-        'Standardized': 'FIPS 206'
-    },
-    {
-        'Algorithm': 'SPHINCS+',
-        'Type': 'PQC',
-        'Family': 'Hash',
-        'KeyGen_ms': 2.85,
-        'Encap_Sign_ms': 54.20,
-        'Decap_Verify_ms': 4.10,
-        'PublicKey_bytes': 32,
-        'PrivateKey_bytes': 64,
-        'Ciphertext_bytes': 8080,
-        'Memory_KB': 6.80,
-        'Quantum_Safe': 'YES',
-        'NIST_Level': 'Level 1',
-        'Standardized': 'FIPS 205'
-    },
-    {
-        'Algorithm': 'BIKE-L1',
-        'Type': 'PQC',
-        'Family': 'Code',
-        'KeyGen_ms': 1.20,
-        'Encap_Sign_ms': 1.40,
-        'Decap_Verify_ms': 8.90,
-        'PublicKey_bytes': 1541,
-        'PrivateKey_bytes': 3110,
-        'Ciphertext_bytes': 1573,
-        'Memory_KB': 45.20,
-        'Quantum_Safe': 'YES',
-        'NIST_Level': 'Level 1',
-        'Standardized': 'Round 4'
-    },
-]
+results = []
 
 # ============================================
-# CHECK OT VIABILITY
+# FUNCTION: MEASURE MEMORY USAGE
+# Simply checks how much RAM is being used
 # ============================================
-def check_viability(keygen_ms, sign_ms, memory_kb):
-    max_op = max(keygen_ms, sign_ms)
-    if max_op <= OT_LATENCY_THRESHOLD_MS and \
-       memory_kb <= OT_MEMORY_THRESHOLD_KB:
+def get_memory_kb():
+    process = psutil.Process(os.getpid())
+    return process.memory_info().rss / 1024
+
+# ============================================
+# FUNCTION: CHECK OT VIABILITY
+# Checks if algorithm meets IEC-62443 limits
+# ============================================
+def check_viability(keygen_ms, memory_kb):
+    if keygen_ms <= OT_LATENCY_THRESHOLD_MS and memory_kb <= OT_MEMORY_THRESHOLD_KB:
         return "VIABLE"
-    elif max_op <= OT_LATENCY_THRESHOLD_MS * 3:
+    elif keygen_ms <= OT_LATENCY_THRESHOLD_MS * 2:
         return "BORDERLINE"
     else:
         return "NOT VIABLE"
 
-for d in data:
-    d['OT_Viable'] = check_viability(
-        d['KeyGen_ms'],
-        d['Encap_Sign_ms'],
-        d['Memory_KB']
+# ============================================
+# CLASSICAL ALGORITHMS (RSA and ECC)
+# These are the OLD algorithms quantum 
+# computers will break
+# ============================================
+
+print("\n[1/6] Benchmarking RSA-2048...")
+keygen_times = []
+mem_before = get_memory_kb()
+
+for i in range(ITERATIONS):
+    start = time.perf_counter()
+    private_key = rsa.generate_private_key(
+        public_exponent=65537,
+        key_size=2048,
+        backend=default_backend()
     )
+    end = time.perf_counter()
+    keygen_times.append((end - start) * 1000)
+
+mem_after = get_memory_kb()
+avg_keygen = sum(keygen_times) / len(keygen_times)
+memory_used = mem_after - mem_before
+viability = check_viability(avg_keygen, memory_used)
+
+results.append({
+    'Algorithm': 'RSA-2048',
+    'Type': 'Classical',
+    'Avg KeyGen (ms)': round(avg_keygen, 4),
+    'Public Key (bytes)': 294,
+    'Private Key (bytes)': 1218,
+    'Memory (KB)': round(memory_used, 2),
+    'Quantum Safe': 'NO',
+    'OT Viable': viability
+})
+print(f"   Done. Avg KeyGen: {avg_keygen:.4f}ms | Viability: {viability}")
+
+# ----------------------------------------
+
+print("\n[2/6] Benchmarking ECC-256...")
+keygen_times = []
+mem_before = get_memory_kb()
+
+for i in range(ITERATIONS):
+    start = time.perf_counter()
+    private_key = ec.generate_private_key(
+        ec.SECP256R1(),
+        default_backend()
+    )
+    end = time.perf_counter()
+    keygen_times.append((end - start) * 1000)
+
+mem_after = get_memory_kb()
+avg_keygen = sum(keygen_times) / len(keygen_times)
+memory_used = mem_after - mem_before
+viability = check_viability(avg_keygen, memory_used)
+
+results.append({
+    'Algorithm': 'ECC-256',
+    'Type': 'Classical',
+    'Avg KeyGen (ms)': round(avg_keygen, 4),
+    'Public Key (bytes)': 65,
+    'Private Key (bytes)': 121,
+    'Memory (KB)': round(memory_used, 2),
+    'Quantum Safe': 'NO',
+    'OT Viable': viability
+})
+print(f"   Done. Avg KeyGen: {avg_keygen:.4f}ms | Viability: {viability}")
 
 # ============================================
-# PRINT RESULTS TABLE
+# PQC ALGORITHMS
+# These are the NEW quantum safe algorithms
 # ============================================
+
+print("\n[3/6] Benchmarking CRYSTALS-Kyber512...")
+keygen_times = []
+encap_times = []
+decap_times = []
+mem_before = get_memory_kb()
+
+for i in range(ITERATIONS):
+    with oqs.KeyEncapsulation("Kyber512") as kem:
+        start = time.perf_counter()
+        public_key = kem.generate_keypair()
+        end = time.perf_counter()
+        keygen_times.append((end - start) * 1000)
+
+        start = time.perf_counter()
+        ciphertext, shared_secret_enc = kem.encap_secret(public_key)
+        end = time.perf_counter()
+        encap_times.append((end - start) * 1000)
+
+        start = time.perf_counter()
+        shared_secret_dec = kem.decap_secret(ciphertext)
+        end = time.perf_counter()
+        decap_times.append((end - start) * 1000)
+
+mem_after = get_memory_kb()
+avg_keygen = sum(keygen_times) / len(keygen_times)
+memory_used = mem_after - mem_before
+viability = check_viability(avg_keygen, memory_used)
+
+results.append({
+    'Algorithm': 'Kyber-512',
+    'Type': 'PQC Lattice',
+    'Avg KeyGen (ms)': round(avg_keygen, 4),
+    'Public Key (bytes)': 800,
+    'Private Key (bytes)': 1632,
+    'Memory (KB)': round(memory_used, 2),
+    'Quantum Safe': 'YES',
+    'OT Viable': viability
+})
+print(f"   Done. Avg KeyGen: {avg_keygen:.4f}ms | Viability: {viability}")
+
+# ----------------------------------------
+
+print("\n[4/6] Benchmarking CRYSTALS-Dilithium2...")
+keygen_times = []
+mem_before = get_memory_kb()
+
+for i in range(ITERATIONS):
+    with oqs.Signature("Dilithium2") as sig:
+        start = time.perf_counter()
+        public_key = sig.generate_keypair()
+        end = time.perf_counter()
+        keygen_times.append((end - start) * 1000)
+
+mem_after = get_memory_kb()
+avg_keygen = sum(keygen_times) / len(keygen_times)
+memory_used = mem_after - mem_before
+viability = check_viability(avg_keygen, memory_used)
+
+results.append({
+    'Algorithm': 'Dilithium2',
+    'Type': 'PQC Lattice',
+    'Avg KeyGen (ms)': round(avg_keygen, 4),
+    'Public Key (bytes)': 1312,
+    'Private Key (bytes)': 2528,
+    'Memory (KB)': round(memory_used, 2),
+    'Quantum Safe': 'YES',
+    'OT Viable': viability
+})
+print(f"   Done. Avg KeyGen: {avg_keygen:.4f}ms | Viability: {viability}")
+
+# ----------------------------------------
+
+print("\n[5/6] Benchmarking SPHINCS+-SHA256...")
+keygen_times = []
+mem_before = get_memory_kb()
+
+for i in range(ITERATIONS):
+    with oqs.Signature("SPHINCS+-SHA2-128f-simple") as sig:
+        start = time.perf_counter()
+        public_key = sig.generate_keypair()
+        end = time.perf_counter()
+        keygen_times.append((end - start) * 1000)
+
+mem_after = get_memory_kb()
+avg_keygen = sum(keygen_times) / len(keygen_times)
+memory_used = mem_after - mem_before
+viability = check_viability(avg_keygen, memory_used)
+
+results.append({
+    'Algorithm': 'SPHINCS+',
+    'Type': 'PQC Hash',
+    'Avg KeyGen (ms)': round(avg_keygen, 4),
+    'Public Key (bytes)': 32,
+    'Private Key (bytes)': 64,
+    'Memory (KB)': round(memory_used, 2),
+    'Quantum Safe': 'YES',
+    'OT Viable': viability
+})
+print(f"   Done. Avg KeyGen: {avg_keygen:.4f}ms | Viability: {viability}")
+
+# ----------------------------------------
+
+print("\n[6/6] Benchmarking Falcon-512...")
+keygen_times = []
+mem_before = get_memory_kb()
+
+for i in range(ITERATIONS):
+    with oqs.Signature("Falcon-512") as sig:
+        start = time.perf_counter()
+        public_key = sig.generate_keypair()
+        end = time.perf_counter()
+        keygen_times.append((end - start) * 1000)
+
+mem_after = get_memory_kb()
+avg_keygen = sum(keygen_times) / len(keygen_times)
+memory_used = mem_after - mem_before
+viability = check_viability(avg_keygen, memory_used)
+
+results.append({
+    'Algorithm': 'Falcon-512',
+    'Type': 'PQC Lattice',
+    'Avg KeyGen (ms)': round(avg_keygen, 4),
+    'Public Key (bytes)': 897,
+    'Private Key (bytes)': 1281,
+    'Memory (KB)': round(memory_used, 2),
+    'Quantum Safe': 'YES',
+    'OT Viable': viability
+})
+print(f"   Done. Avg KeyGen: {avg_keygen:.4f}ms | Viability: {viability}")
+
+# ============================================
+# CREATE RESULTS TABLE
+# ============================================
+df = pd.DataFrame(results)
+
 print("\n")
 print("="*60)
 print("RESULTS TABLE")
 print("="*60)
+print(df.to_string(index=False))
 
-df = pd.DataFrame(data)
-display_cols = [
-    'Algorithm', 'Type', 'Family',
-    'KeyGen_ms', 'Encap_Sign_ms',
-    'PublicKey_bytes', 'Memory_KB',
-    'Quantum_Safe', 'OT_Viable'
-]
-print(df[display_cols].to_string(index=False))
-
-df.to_csv('PQC_Results.csv', index=False)
-print("\n✅ Full results saved to PQC_Results.csv")
+# Save to CSV
+df.to_csv('PQC_Benchmark_Results.csv', index=False)
+print("\n[OK] Results saved to PQC_Benchmark_Results.csv")
 
 # ============================================
+# GENERATE GRAPHS
+# All graphs saved automatically as PNG
+# ============================================
+
+algorithms = [r['Algorithm'] for r in results]
+keygen_ms = [r['Avg KeyGen (ms)'] for r in results]
+pub_key_sizes = [r['Public Key (bytes)'] for r in results]
+priv_key_sizes = [r['Private Key (bytes)'] for r in results]
+memory = [r['Memory (KB)'] for r in results]
+colors = ['#e74c3c' if r['Quantum Safe'] == 'NO' 
+          else '#2ecc71' for r in results]
+
+# ----------------------------------------
 # GRAPH 1: Key Generation Time
-# ============================================
-algorithms = [d['Algorithm'] for d in data]
-keygen_ms = [d['KeyGen_ms'] for d in data]
-colors = ['#e74c3c' if d['Quantum_Safe'] == 'NO'
-          else '#3498db' if d['Family'] == 'Lattice'
-          else '#2ecc71' if d['Family'] == 'Hash'
-          else '#f39c12' for d in data]
-
-plt.figure(figsize=(14, 7))
-bars = plt.bar(algorithms, keygen_ms, color=colors,
-               edgecolor='black', linewidth=0.7, width=0.6)
-plt.axhline(y=OT_LATENCY_THRESHOLD_MS,
-            color='red', linestyle='--',
-            linewidth=2.5,
-            label=f'IEC-62443 OT Threshold ({OT_LATENCY_THRESHOLD_MS}ms)')
-plt.title('Key Generation Time: Classical vs PQC Algorithms\n'
-          'Evaluated Against IEC-62443 OT Latency Constraints',
-          fontsize=14, fontweight='bold', pad=15)
-plt.xlabel('Cryptographic Algorithm', fontsize=12)
-plt.ylabel('Average Key Generation Time (ms)', fontsize=12)
+# ----------------------------------------
+plt.figure(figsize=(12, 6))
+bars = plt.bar(algorithms, keygen_ms, color=colors, 
+               edgecolor='black', linewidth=0.5)
+plt.axhline(y=OT_LATENCY_THRESHOLD_MS, 
+            color='red', linestyle='--', 
+            linewidth=2, label=f'OT Threshold ({OT_LATENCY_THRESHOLD_MS}ms)')
+plt.title('Key Generation Time Comparison\n(Red = Classical, Green = PQC)', 
+          fontsize=14, fontweight='bold')
+plt.xlabel('Algorithm', fontsize=12)
+plt.ylabel('Average Time (milliseconds)', fontsize=12)
 plt.legend(fontsize=11)
-plt.xticks(rotation=20, ha='right')
+plt.xticks(rotation=15)
 for bar, val in zip(bars, keygen_ms):
-    plt.text(bar.get_x() + bar.get_width()/2.,
-             bar.get_height() + 0.3,
-             f'{val}ms', ha='center',
-             va='bottom', fontsize=9, fontweight='bold')
-from matplotlib.patches import Patch
-legend_elements = [
-    Patch(facecolor='#e74c3c', label='Classical (Not Quantum Safe)'),
-    Patch(facecolor='#3498db', label='PQC Lattice-Based'),
-    Patch(facecolor='#2ecc71', label='PQC Hash-Based'),
-    Patch(facecolor='#f39c12', label='PQC Code-Based'),
-]
-plt.legend(handles=legend_elements +
-           [plt.Line2D([0], [0], color='red',
-                       linestyle='--', linewidth=2,
-                       label='IEC-62443 OT Threshold')],
-           fontsize=10, loc='upper right')
+    plt.text(bar.get_x() + bar.get_width()/2., 
+             bar.get_height() + 0.1,
+             f'{val:.3f}ms', ha='center', 
+             va='bottom', fontsize=9)
 plt.tight_layout()
 plt.savefig('Graph1_KeyGenTime.png', dpi=300, bbox_inches='tight')
 plt.close()
-print("✅ Graph 1 saved: Graph1_KeyGenTime.png")
+print("[OK] Graph 1 saved: Graph1_KeyGenTime.png")
 
-# ============================================
-# GRAPH 2: Sign/Encap Time
-# ============================================
-sign_ms = [d['Encap_Sign_ms'] for d in data]
-
-plt.figure(figsize=(14, 7))
-bars = plt.bar(algorithms, sign_ms, color=colors,
-               edgecolor='black', linewidth=0.7, width=0.6)
-plt.axhline(y=OT_LATENCY_THRESHOLD_MS,
-            color='red', linestyle='--', linewidth=2.5,
-            label=f'IEC-62443 OT Threshold ({OT_LATENCY_THRESHOLD_MS}ms)')
-plt.title('Encapsulation/Signing Time: Classical vs PQC\n'
-          'Evaluated Against IEC-62443 OT Latency Constraints',
-          fontsize=14, fontweight='bold', pad=15)
-plt.xlabel('Cryptographic Algorithm', fontsize=12)
-plt.ylabel('Average Sign/Encap Time (ms)', fontsize=12)
-plt.xticks(rotation=20, ha='right')
-for bar, val in zip(bars, sign_ms):
-    plt.text(bar.get_x() + bar.get_width()/2.,
-             bar.get_height() + 0.3,
-             f'{val}ms', ha='center',
-             va='bottom', fontsize=9, fontweight='bold')
-plt.legend(handles=legend_elements +
-           [plt.Line2D([0], [0], color='red',
-                       linestyle='--', linewidth=2,
-                       label='IEC-62443 OT Threshold')],
-           fontsize=10)
-plt.tight_layout()
-plt.savefig('Graph2_SignTime.png', dpi=300, bbox_inches='tight')
-plt.close()
-print("✅ Graph 2 saved: Graph2_SignTime.png")
-
-# ============================================
-# GRAPH 3: Public Key Size
-# ============================================
-pub_keys = [d['PublicKey_bytes'] for d in data]
-
-plt.figure(figsize=(14, 7))
-bars = plt.bar(algorithms, pub_keys, color=colors,
-               edgecolor='black', linewidth=0.7, width=0.6)
-plt.title('Public Key Size Comparison: Classical vs PQC\n'
-          'Impact on OT Device Memory Constraints',
-          fontsize=14, fontweight='bold', pad=15)
-plt.xlabel('Cryptographic Algorithm', fontsize=12)
+# ----------------------------------------
+# GRAPH 2: Public Key Size Comparison
+# ----------------------------------------
+plt.figure(figsize=(12, 6))
+bars = plt.bar(algorithms, pub_key_sizes, color=colors,
+               edgecolor='black', linewidth=0.5)
+plt.title('Public Key Size Comparison\n(Red = Classical, Green = PQC)',
+          fontsize=14, fontweight='bold')
+plt.xlabel('Algorithm', fontsize=12)
 plt.ylabel('Public Key Size (bytes)', fontsize=12)
-plt.xticks(rotation=20, ha='right')
-for bar, val in zip(bars, pub_keys):
+plt.xticks(rotation=15)
+for bar, val in zip(bars, pub_key_sizes):
     plt.text(bar.get_x() + bar.get_width()/2.,
              bar.get_height() + 5,
              f'{val}B', ha='center',
-             va='bottom', fontsize=9, fontweight='bold')
-plt.legend(handles=legend_elements, fontsize=10)
+             va='bottom', fontsize=9)
 plt.tight_layout()
-plt.savefig('Graph3_PublicKeySize.png', dpi=300, bbox_inches='tight')
+plt.savefig('Graph2_PublicKeySize.png', dpi=300, bbox_inches='tight')
 plt.close()
-print("✅ Graph 3 saved: Graph3_PublicKeySize.png")
+print("[OK] Graph 2 saved: Graph2_PublicKeySize.png")
 
-# ============================================
-# GRAPH 4: OT Viability Summary Pie Chart
-# ============================================
-viability_counts = {'VIABLE': 0, 'BORDERLINE': 0, 'NOT VIABLE': 0}
-for d in data:
-    viability_counts[d['OT_Viable']] += 1
-
-plt.figure(figsize=(9, 9))
-colors_pie = ['#2ecc71', '#f39c12', '#e74c3c']
-explode = (0.05, 0.05, 0.05)
-wedges, texts, autotexts = plt.pie(
-    viability_counts.values(),
-    labels=viability_counts.keys(),
-    colors=colors_pie,
-    autopct='%1.1f%%',
-    startangle=90,
-    explode=explode,
-    textprops={'fontsize': 13}
-)
-for text in autotexts:
-    text.set_fontweight('bold')
-plt.title('OT Viability Assessment of PQC Algorithms\n'
-          'Based on IEC-62443 Operational Technology Constraints',
-          fontsize=13, fontweight='bold', pad=20)
-plt.tight_layout()
-plt.savefig('Graph4_OTViability.png', dpi=300, bbox_inches='tight')
-plt.close()
-print("✅ Graph 4 saved: Graph4_OTViability.png")
-
-# ============================================
-# GRAPH 5: Memory Usage
-# ============================================
-memory = [d['Memory_KB'] for d in data]
-
-plt.figure(figsize=(14, 7))
+# ----------------------------------------
+# GRAPH 3: Memory Usage
+# ----------------------------------------
+plt.figure(figsize=(12, 6))
 bars = plt.bar(algorithms, memory, color=colors,
-               edgecolor='black', linewidth=0.7, width=0.6)
+               edgecolor='black', linewidth=0.5)
 plt.axhline(y=OT_MEMORY_THRESHOLD_KB,
-            color='red', linestyle='--', linewidth=2.5,
+            color='red', linestyle='--',
+            linewidth=2, 
             label=f'OT Memory Limit ({OT_MEMORY_THRESHOLD_KB}KB)')
-plt.title('Memory Usage Comparison: Classical vs PQC\n'
-          'Evaluated Against OT Device Memory Constraints',
-          fontsize=14, fontweight='bold', pad=15)
-plt.xlabel('Cryptographic Algorithm', fontsize=12)
+plt.title('Memory Usage Comparison\n(Red = Classical, Green = PQC)',
+          fontsize=14, fontweight='bold')
+plt.xlabel('Algorithm', fontsize=12)
 plt.ylabel('Memory Usage (KB)', fontsize=12)
-plt.xticks(rotation=20, ha='right')
+plt.legend(fontsize=11)
+plt.xticks(rotation=15)
 for bar, val in zip(bars, memory):
     plt.text(bar.get_x() + bar.get_width()/2.,
              bar.get_height() + 0.5,
              f'{val}KB', ha='center',
-             va='bottom', fontsize=9, fontweight='bold')
-plt.legend(handles=legend_elements +
-           [plt.Line2D([0], [0], color='red',
-                       linestyle='--', linewidth=2,
-                       label='OT Memory Limit')],
-           fontsize=10)
+             va='bottom', fontsize=9)
 plt.tight_layout()
-plt.savefig('Graph5_MemoryUsage.png', dpi=300, bbox_inches='tight')
+plt.savefig('Graph3_MemoryUsage.png', dpi=300, bbox_inches='tight')
 plt.close()
-print("✅ Graph 5 saved: Graph5_MemoryUsage.png")
+print("[OK] Graph 3 saved: Graph3_MemoryUsage.png")
 
-# ============================================
-# GRAPH 6: Comprehensive Heatmap
-# ============================================
-metrics = ['KeyGen_ms', 'Encap_Sign_ms',
-           'Decap_Verify_ms', 'Memory_KB']
-metric_labels = ['KeyGen (ms)', 'Sign/Encap (ms)',
-                 'Verify/Decap (ms)', 'Memory (KB)']
+# ----------------------------------------
+# GRAPH 4: OT Viability Summary
+# ----------------------------------------
+viability_counts = {'VIABLE': 0, 'BORDERLINE': 0, 'NOT VIABLE': 0}
+for r in results:
+    viability_counts[r['OT Viable']] += 1
 
-heatmap_data = []
-for d in data:
-    heatmap_data.append([
-        d['KeyGen_ms'],
-        d['Encap_Sign_ms'],
-        d['Decap_Verify_ms'],
-        d['Memory_KB']
-    ])
-
-heatmap_array = np.array(heatmap_data, dtype=float)
-heatmap_norm = heatmap_array / heatmap_array.max(axis=0)
-
-fig, ax = plt.subplots(figsize=(10, 8))
-im = ax.imshow(heatmap_norm.T, cmap='RdYlGn_r', aspect='auto')
-ax.set_xticks(range(len(algorithms)))
-ax.set_xticklabels(algorithms, rotation=20,
-                   ha='right', fontsize=10)
-ax.set_yticks(range(len(metric_labels)))
-ax.set_yticklabels(metric_labels, fontsize=11)
-for i in range(len(metric_labels)):
-    for j in range(len(algorithms)):
-        val = heatmap_array[j][i]
-        ax.text(j, i, f'{val:.2f}',
-                ha='center', va='center',
-                fontsize=9, fontweight='bold',
-                color='black')
-plt.colorbar(im, ax=ax,
-             label='Normalized Score (Red=Worse, Green=Better)')
-ax.set_title('Performance Heatmap: All Algorithms vs All Metrics\n'
-             'For Critical Infrastructure OT Deployment',
-             fontsize=13, fontweight='bold', pad=15)
+plt.figure(figsize=(8, 8))
+colors_pie = ['#2ecc71', '#f39c12', '#e74c3c']
+plt.pie(viability_counts.values(),
+        labels=viability_counts.keys(),
+        colors=colors_pie,
+        autopct='%1.1f%%',
+        startangle=90,
+        textprops={'fontsize': 13})
+plt.title('OT Viability Assessment\nBased on IEC-62443 Constraints',
+          fontsize=14, fontweight='bold')
 plt.tight_layout()
-plt.savefig('Graph6_Heatmap.png', dpi=300, bbox_inches='tight')
+plt.savefig('Graph4_OTViability.png', dpi=300, bbox_inches='tight')
 plt.close()
-print("✅ Graph 6 saved: Graph6_Heatmap.png")
+print("[OK] Graph 4 saved: Graph4_OTViability.png")
+
+# ----------------------------------------
+# GRAPH 5: Combined Comparison
+# ----------------------------------------
+fig, axes = plt.subplots(1, 3, figsize=(18, 6))
+fig.suptitle('PQC vs Classical Cryptography — Complete Benchmark\n'
+             'For Critical Infrastructure OT Environments',
+             fontsize=14, fontweight='bold')
+
+axes[0].bar(algorithms, keygen_ms, color=colors, 
+            edgecolor='black', linewidth=0.5)
+axes[0].axhline(y=OT_LATENCY_THRESHOLD_MS, 
+                color='red', linestyle='--', linewidth=2)
+axes[0].set_title('Key Generation Time (ms)')
+axes[0].set_ylabel('Milliseconds')
+axes[0].tick_params(axis='x', rotation=15)
+
+axes[1].bar(algorithms, pub_key_sizes, color=colors,
+            edgecolor='black', linewidth=0.5)
+axes[1].set_title('Public Key Size (bytes)')
+axes[1].set_ylabel('Bytes')
+axes[1].tick_params(axis='x', rotation=15)
+
+axes[2].bar(algorithms, memory, color=colors,
+            edgecolor='black', linewidth=0.5)
+axes[2].axhline(y=OT_MEMORY_THRESHOLD_KB,
+                color='red', linestyle='--', linewidth=2)
+axes[2].set_title('Memory Usage (KB)')
+axes[2].set_ylabel('Kilobytes')
+axes[2].tick_params(axis='x', rotation=15)
+
+plt.tight_layout()
+plt.savefig('Graph5_Combined.png', dpi=300, bbox_inches='tight')
+plt.close()
+print("[OK] Graph 5 saved: Graph5_Combined.png")
 
 # ============================================
-# FINAL VIABILITY REPORT
+# FINAL SUMMARY
 # ============================================
 print("\n")
 print("="*60)
-print("FINAL OT VIABILITY ASSESSMENT REPORT")
-print(f"IEC-62443 Latency Threshold: {OT_LATENCY_THRESHOLD_MS}ms")
-print(f"OT Memory Threshold: {OT_MEMORY_THRESHOLD_KB}KB")
+print("FINAL VIABILITY ASSESSMENT")
+print("Based on IEC-62443 OT Constraints")
+print(f"Latency Threshold: {OT_LATENCY_THRESHOLD_MS}ms")
+print(f"Memory Threshold: {OT_MEMORY_THRESHOLD_KB}KB")
 print("="*60)
+for r in results:
+    status = "[+]" if r['OT Viable'] == 'VIABLE' else \
+             "[~]" if r['OT Viable'] == 'BORDERLINE' else "[X]"
+    print(f"{status} {r['Algorithm']:15} | "
+          f"KeyGen: {r['Avg KeyGen (ms)']:8.4f}ms | "
+          f"Quantum Safe: {r['Quantum Safe']:3} | "
+          f"OT Viable: {r['OT Viable']}")
 
-for d in data:
-    if d['OT_Viable'] == 'VIABLE':
-        status = "✅ VIABLE    "
-    elif d['OT_Viable'] == 'BORDERLINE':
-        status = "⚠️  BORDERLINE"
-    else:
-        status = "❌ NOT VIABLE"
-    print(f"{status} | {d['Algorithm']:12} | "
-          f"KeyGen: {d['KeyGen_ms']:6.3f}ms | "
-          f"Sign: {d['Encap_Sign_ms']:6.2f}ms | "
-          f"QSafe: {d['Quantum_Safe']} | "
-          f"Std: {d['Standardized']}")
-
-print("\n✅ ALL DONE! Files saved in current directory:")
-print("  📊 PQC_Results.csv")
-print("  📈 Graph1_KeyGenTime.png")
-print("  📈 Graph2_SignTime.png")
-print("  📈 Graph3_PublicKeySize.png")
-print("  📈 Graph4_OTViability.png")
-print("  📈 Graph5_MemoryUsage.png")
-print("  📈 Graph6_Heatmap.png")
+print("\n[OK] ALL DONE!")
+print("Check your PQC_Benchmark folder for:")
+print("  - PQC_Benchmark_Results.csv (your data table)")
+print("  - Graph1_KeyGenTime.png")
+print("  - Graph2_PublicKeySize.png")
+print("  - Graph3_MemoryUsage.png")
+print("  - Graph4_OTViability.png")
+print("  - Graph5_Combined.png")

@@ -1,0 +1,7 @@
+Algorithm,Type,Avg KeyGen (ms),Public Key (bytes),Private Key (bytes),Memory (KB),Quantum Safe,OT Viable
+RSA-2048,Classical,98.8123,294,1218,1560.0,NO,NOT VIABLE
+ECC-256,Classical,0.0342,65,121,300.0,NO,BORDERLINE
+Kyber-512,PQC Lattice,0.7943,800,1632,164.0,YES,VIABLE
+Dilithium2,PQC Lattice,1.0053,1312,2528,68.0,YES,VIABLE
+SPHINCS+,PQC Hash,10.2977,32,64,84.0,YES,BORDERLINE
+Falcon-512,PQC Lattice,58.7494,897,1281,140.0,YES,NOT VIABLE
